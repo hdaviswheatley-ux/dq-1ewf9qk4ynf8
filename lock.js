@@ -1,6 +1,6 @@
 /* DermQuest unlock shell. Public file: contains no study content.
    Everything sensitive (cards, figures, app code) is AES-256-GCM ciphertext (a.bin, m/*.bin).
-   Key = PBKDF2-SHA256(password, public salt, 600k iterations). */
+   Password -> PBKDF2-SHA256 (600k, public salt) -> KEK -> unwraps the random content key (keywrap.json). */
 (function () {
 'use strict';
 const $ = s => document.querySelector(s);
@@ -14,11 +14,21 @@ async function kvGet(k) { try { const db = await idb(); return await new Promise
 async function kvSet(k, v) { const db = await idb(); return new Promise((res, rej) => { const t = db.transaction(STORE, 'readwrite'); t.objectStore(STORE).put(v, k); t.oncomplete = res; t.onerror = () => rej(t.error); }); }
 async function kvDel(k) { try { const db = await idb(); return await new Promise(res => { const t = db.transaction(STORE, 'readwrite'); t.objectStore(STORE).delete(k); t.oncomplete = res; t.onerror = res; }); } catch (_) {} }
 
-/* ---------- crypto ---------- */
-function normalize(pw) { return pw.trim().toLowerCase().replace(/\s+/g, '-'); }
-async function deriveKey(pw, cfg) {
-  const base = await crypto.subtle.importKey('raw', te.encode(normalize(pw)), 'PBKDF2', false, ['deriveKey']);
-  return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: b64(cfg.salt), iterations: cfg.iter, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+/* ---------- crypto (key wrapping, v2) ----------
+   password --PBKDF2-SHA256(600k, salt from keywrap.json)--> KEK --AES-GCM unwrap--> CEK --AES-GCM--> content */
+const AAD_WRAP = te.encode('dq-keywrap-v2');
+const hex = h => Uint8Array.from(h.match(/../g) || [], x => parseInt(x, 16));
+async function deriveKek(pw, kw) {
+  const base = await crypto.subtle.importKey('raw', te.encode(pw), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name: 'PBKDF2', salt: hex(kw.s), iterations: kw.i, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+}
+async function unwrapCek(pw, kw) {   // throws WrongKey on a wrong password
+  if (!kw || kw.v !== 2 || !(kw.i >= 600000)) throw new Error('bad keywrap');
+  const kek = await deriveKek(pw, kw);
+  let raw;
+  try { raw = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: hex(kw.n), additionalData: AAD_WRAP }, kek, hex(kw.c)); }
+  catch (e) { throw new WrongKey('wrong password'); }
+  return crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['decrypt']);   // non-extractable CEK
 }
 async function decryptFile(key, name, buf) {
   const u = new Uint8Array(buf);
@@ -84,13 +94,13 @@ async function offlineNote() {
   try { if (await caches.match('a.bin')) $('#off').textContent = '✓ Saved for offline use on this device'; } catch (_) {}
 }
 
-async function getConfig() { const r = await fetch('v.json'); if (!r.ok) throw new Error('net:v.json'); return r.json(); }
+async function getKeywrap() { const r = await fetch('keywrap.json'); if (!r.ok) throw new Error(r.status === 404 ? 'This app has not been set up with a password yet.' : 'net:keywrap.json ' + r.status); return r.json(); }
 
 async function autoUnlock() {
   const key = await kvGet(KEYNAME);
   if (!key) return false;
   setMsg('Unlocking…', true);
-  try { const cfg = await getConfig(); const bundle = await openBundle(key); await boot(key, bundle, setMsg); return true; }
+  try { const bundle = await openBundle(key); await boot(key, bundle, setMsg); return true; }
   catch (e) {
     if (e instanceof WrongKey) { await kvDel(KEYNAME); setMsg('Password changed or updated. Please sign in again.'); }
     else { setMsg('Could not load the app (offline before first unlock?). ' + e.message); }
@@ -104,10 +114,9 @@ form.addEventListener('submit', async ev => {
   go.disabled = true; setMsg('Checking password…', true);
   try {
     await swReady;                       // let the service worker cache ciphertext first (one download)
-    const cfg = await getConfig();
-    const key = await deriveKey(pw.value, cfg);
-    let bundle;
-    try { bundle = await openBundle(key); }
+    const kw = await getKeywrap();
+    let key, bundle;
+    try { key = await unwrapCek(pw.value, kw); bundle = await openBundle(key); }
     catch (e) {
       if (e instanceof WrongKey) {
         setMsg('Wrong password. Try again.'); form.classList.remove('shake'); void form.offsetWidth; form.classList.add('shake');
