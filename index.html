@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>DermQuest</title>
+<meta name="robots" content="noindex, nofollow, noarchive, nosnippet, noimageindex">
+<meta name="googlebot" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="application-name" content="DermQuest">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="DermQuest">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="format-detection" content="telephone=no">
+<meta name="theme-color" content="#0f766e">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<style>
+:root{--bg:#f4f6f8;--card:#fff;--ink:#16202a;--muted:#5f6b78;--line:#d9e0e6;--brand:#0f766e;--bad:#b42318}
+@media (prefers-color-scheme:dark){:root{--bg:#0e1419;--card:#18212a;--ink:#e8eef3;--muted:#93a1ae;--line:#2b3744;--brand:#2dd4bf;--bad:#ff8a80}}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;-webkit-text-size-adjust:100%}
+#lock{min-height:100vh;min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:max(20px,env(safe-area-inset-top)) max(20px,env(safe-area-inset-right)) max(20px,env(safe-area-inset-bottom)) max(20px,env(safe-area-inset-left))}
+.box{width:100%;max-width:380px;background:var(--card);border:1px solid var(--line);border-radius:20px;padding:26px 22px;text-align:center;box-shadow:0 8px 30px rgba(0,0,0,.08)}
+.box img{width:88px;height:88px;border-radius:20px;box-shadow:0 4px 14px rgba(0,0,0,.2)}
+h1{font-size:24px;margin:14px 0 2px}
+p{margin:0 0 16px;color:var(--muted);font-size:14px}
+input[type=password],input[type=text]{width:100%;padding:13px 14px;font-size:17px;border:1.5px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink);font-family:inherit;-webkit-appearance:none;appearance:none}
+input:focus{outline:none;border-color:var(--brand)}
+.row{display:flex;gap:8px;align-items:center;justify-content:space-between;margin:10px 2px 14px;font-size:14px;color:var(--muted)}
+.row label{display:flex;gap:6px;align-items:center}
+button{font:inherit;cursor:pointer}
+#go{width:100%;padding:14px;border:0;border-radius:12px;background:var(--brand);color:#fff;font-weight:700;font-size:17px;touch-action:manipulation}
+@media (prefers-color-scheme:dark){#go{color:#04201c}}
+#go[disabled]{opacity:.6}
+#show{background:none;border:0;color:var(--brand);font-size:14px;padding:4px}
+#msg{min-height:22px;margin:12px 0 0;font-size:14px;color:var(--bad)}
+#msg.ok{color:var(--muted)}
+#off{margin:8px 0 0;font-size:12px;color:var(--muted)}
+.shake{animation:sh .35s}
+@keyframes sh{20%,60%{transform:translateX(-7px)}40%,80%{transform:translateX(7px)}}
+body.unlocked{background:var(--bg)}
+</style>
+</head>
+<body>
+<main id="lock">
+  <form class="box" id="form" autocomplete="on">
+    <img src="icons/icon-192.png" alt="" width="88" height="88">
+    <h1>DermQuest</h1>
+    <p>Private study app. Enter your password to unlock.</p>
+    <input type="text" name="username" value="DermQuest" autocomplete="username" hidden readonly tabindex="-1">
+    <input id="pw" name="password" type="password" placeholder="Password" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go" required>
+    <div class="row"><label><input type="checkbox" id="remember" checked> Keep me unlocked on this device</label><button type="button" id="show">Show</button></div>
+    <button id="go" type="submit">Unlock</button>
+    <div id="msg" role="status" aria-live="polite"></div>
+    <div id="off"></div>
+  </form>
+</main>
+<noscript><p style="padding:20px">DermQuest needs JavaScript.</p></noscript>
+<script src="lock.js"></script>
+</body>
+</html>
