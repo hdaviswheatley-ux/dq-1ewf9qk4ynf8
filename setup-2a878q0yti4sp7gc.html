@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow, noarchive, nosnippet, noimageindex">
+<meta name="referrer" content="no-referrer">
+<title>Setup</title>
+<link rel="icon" href="data:,">
+<style>
+body{margin:0;padding:18px;font:16px/1.5 -apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;background:#f4f6f8;color:#16202a}
+main{max-width:760px;margin:0 auto;background:#fff;border:1px solid #d9e0e6;border-radius:14px;padding:20px}
+h1{font-size:20px;margin:0 0 6px}p.s{margin:0 0 14px;color:#5f6b78;font-size:14px}
+label{display:block;font-weight:600;margin:12px 0 4px;font-size:14px}
+input[type=text],input[type=password]{width:100%;padding:11px;font-size:17px;border:1.5px solid #c8d1d9;border-radius:10px;box-sizing:border-box}
+button{font:inherit;padding:11px 18px;border:0;border-radius:10px;background:#0f766e;color:#fff;font-weight:700;margin-top:14px;cursor:pointer}
+button.alt{background:#e2e7ec;color:#16202a;margin-left:8px}
+#msg{margin-top:12px;font-size:15px;min-height:22px}.bad{color:#b42318}.ok{color:#0f766e}
+#res{display:none;margin-top:16px}
+#out{font:600 22px/1.45 ui-monospace,Menlo,Consolas,"DejaVu Sans Mono",monospace;background:#0e1419;color:#e8f6f3;padding:16px;border-radius:10px;word-break:break-all;white-space:pre-wrap;letter-spacing:.5px;user-select:all}
+#easy{font:600 18px/1.7 ui-monospace,Menlo,Consolas,"DejaVu Sans Mono",monospace;background:#fff8e1;border:1px solid #f0d98a;color:#3a2f00;padding:12px 14px;border-radius:10px;margin-top:10px;white-space:pre-wrap;word-break:break-all}
+#chk{font:600 20px ui-monospace,Menlo,Consolas,monospace;margin-top:10px}
+</style>
+</head>
+<body>
+<main>
+  <h1>DermQuest key setup</h1>
+  <p class="s">Runs entirely in this browser tab. Nothing is sent anywhere and the password is never shown, stored or logged. It wraps the content key with a key derived from the password.</p>
+  <form id="f" autocomplete="on" method="post" action="javascript:void(0)">
+    <label for="username">Username</label>
+    <input type="text" name="username" id="username" autocomplete="username" value="hayden">
+    <label for="password">Password</label>
+    <input type="password" name="password" id="password" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false">
+    <label for="cek">Content key (CEK, base64url)</label>
+    <input type="text" name="cek" id="cek" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false">
+    <button type="submit" id="wrap">Wrap</button>
+  </form>
+  <div id="msg" role="status" aria-live="polite"></div>
+  <div id="res">
+    <label>keywrap.json (compact)</label>
+    <div id="out" tabindex="0"></div>
+    <div id="chk"></div>
+    <button type="button" id="copy">Copy</button>
+    <label style="margin-top:16px">Easy-read view (same data, hex in groups of 8; remove spaces)</label>
+    <div id="easy"></div>
+  </div>
+</main>
+<script>
+(function () {
+'use strict';
+const te = new TextEncoder();
+const ITER = 600000, AAD = te.encode('dq-keywrap-v2');
+const $ = s => document.querySelector(s);
+const hex = u => Array.from(u, b => b.toString(16).padStart(2, '0')).join('');
+const unhex = h => Uint8Array.from(h.match(/../g), x => parseInt(x, 16));
+function b64uDec(t) { t = t.trim().replace(/-/g, '+').replace(/_/g, '/'); while (t.length % 4) t += '='; return Uint8Array.from(atob(t), c => c.charCodeAt(0)); }
+function crc32(str) {
+  let c, crc = 0xFFFFFFFF; const b = te.encode(str);
+  for (let i = 0; i < b.length; i++) { c = (crc ^ b[i]) & 0xFF; for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xEDB88320 : c >>> 1; crc = (crc >>> 8) ^ c; }
+  return ((crc ^ 0xFFFFFFFF) >>> 0).toString(16).padStart(8, '0');
+}
+async function kekFor(pw, salt, usage) {
+  const base = await crypto.subtle.importKey('raw', te.encode(pw), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: ITER, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, usage);
+}
+function msg(t, cls) { const m = $('#msg'); m.textContent = t; m.className = cls || ''; }
+let current = '';
+$('#f').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const pwEl = $('#password'), cekEl = $('#cek');
+  let pw = pwEl.value, cek;
+  if (!pw) return msg('Enter the password.', 'bad');
+  try { cek = b64uDec(cekEl.value); } catch (e) { return msg('CEK is not valid base64url.', 'bad'); }
+  if (cek.length !== 32) return msg('CEK must decode to exactly 32 bytes (got ' + cek.length + ').', 'bad');
+  $('#wrap').disabled = true; msg('Deriving key (600,000 PBKDF2 iterations)…');
+  try {
+    const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+    const kek = await kekFor(pw, salt, ['encrypt', 'decrypt']);
+    const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: AAD }, kek, cek));
+    // self-test: unwrap again and compare
+    const back = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv, additionalData: AAD }, kek, ct));
+    if (hex(back) !== hex(cek)) throw new Error('self-test failed');
+    const json = JSON.stringify({ v: 2, i: ITER, s: hex(salt), n: hex(iv), c: hex(ct) });
+    const sha = hex(new Uint8Array(await crypto.subtle.digest('SHA-256', te.encode(json)))).slice(0, 12);
+    current = json;
+    $('#out').textContent = json;
+    $('#chk').textContent = 'CRC32 ' + crc32(json) + '   SHA-256 ' + sha + '   length ' + json.length;
+    const g = h => h.match(/.{1,8}/g).join(' ');
+    const o = JSON.parse(json);
+    $('#easy').textContent = 'v: 2   i: ' + o.i + '\ns: ' + g(o.s) + '\nn: ' + g(o.n) + '\nc: ' + g(o.c);
+    $('#res').style.display = 'block';
+    msg('Wrapped and self-checked. The password and CEK fields were cleared.', 'ok');
+    pwEl.value = ''; cekEl.value = ''; pw = null; cek = null;   // nothing sensitive is kept
+  } catch (e) { msg('Failed: ' + (e && e.message || e), 'bad'); }
+  $('#wrap').disabled = false;
+});
+$('#copy').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(current); msg('Copied.', 'ok'); }
+  catch (e) { const r = document.createRange(); r.selectNodeContents($('#out')); const s = getSelection(); s.removeAllRanges(); s.addRange(r); try { document.execCommand('copy'); msg('Copied.', 'ok'); } catch (_) { msg('Select the text and copy it manually.', 'bad'); } }
+});
+})();
+</script>
+</body>
+</html>
