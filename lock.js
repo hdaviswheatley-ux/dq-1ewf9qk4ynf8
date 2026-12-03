@@ -49,7 +49,7 @@ async function boot(key, bundle, setMsg) {
   let done = 0;
   await Promise.all(entries.map(async ([k, file]) => {
     const pt = await decryptFile(key, file, await fetchBuf(file));
-    urls[k] = URL.createObjectURL(new Blob([pt], { type: 'image/jpeg' }));
+    urls[k] = URL.createObjectURL(new Blob([pt], { type: (bundle.imgtypes || {})[k] || 'image/jpeg' }));
     if (setMsg && ++done % 12 === 0) setMsg('Decrypting figures… ' + done + '/' + entries.length, true);
   }));
   const st = document.createElement('style'); st.id = 'app-css'; st.textContent = bundle.css; document.head.appendChild(st);
